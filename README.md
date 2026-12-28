@@ -176,19 +176,19 @@ OK
 
 ### 1. GitHub Repository
 
-![GitHub Repository](screenshots/01_GitHub_Repository.png)
+![GitHub Repository](screenshots/01_GitHub_Repository.png.png)
 
 ### 2. Dry-Run Preview
 
-![Dry Run Preview](screenshots/02_Dry_Run_Preview.png)
+![Dry Run Preview](screenshots/02_Dry_Run_Preview.png.png)
 
 ### 3. Successful File Organization
 
-![File Organization](screenshots/03_Successful_File_Organization.png)
+![File Organization](screenshots/03_Successful_File_Organization.png.png)
 
 ### 4. Unit Testing Results
 
-![Unit Testing](screenshots/04_Unit_Test_Results.png)
+![Unit Testing](screenshots/04_Unit_Test_Results.png.png)
 
 ## Key Concepts Implemented
 
