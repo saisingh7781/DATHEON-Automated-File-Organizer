@@ -1,37 +1,42 @@
 from pathlib import Path
+import os
 import shutil
 import argparse
+import logging
 
 
 FILE_TYPES = {
     "Documents": {
-        ".pdf", ".doc", ".docx", ".txt", ".ppt",
-        ".pptx", ".xls", ".xlsx", ".csv"
+        ".pdf", ".doc", ".docx", ".txt", ".xlsx",
+        ".xls", ".ppt", ".pptx", ".csv", ".rtf"
     },
     "Images": {
-        ".jpg", ".jpeg", ".png", ".gif",
-        ".svg", ".webp", ".bmp"
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp",
+        ".svg", ".webp", ".tiff"
     },
     "Videos": {
-        ".mp4", ".mkv", ".avi", ".mov"
+        ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm"
     },
     "Audio": {
-        ".mp3", ".wav", ".aac"
+        ".mp3", ".wav", ".aac", ".flac", ".ogg", ".m4a"
     },
     "Archives": {
         ".zip", ".rar", ".7z", ".tar", ".gz"
     },
     "Code": {
-        ".py", ".c", ".cpp", ".java", ".js",
-        ".html", ".css", ".json", ".ipynb"
+        ".py", ".c", ".cpp", ".h", ".java", ".js",
+        ".html", ".css", ".json", ".xml", ".sql",
+        ".v", ".sv"
     },
     "Executables": {
-        ".exe", ".msi"
+        ".exe", ".msi", ".bat", ".cmd", ".sh"
     }
 }
 
 
 def get_category(file_path):
+    """Identify a file category using its extension."""
+
     extension = file_path.suffix.lower()
 
     for category, extensions in FILE_TYPES.items():
@@ -42,6 +47,8 @@ def get_category(file_path):
 
 
 def get_unique_path(destination):
+    """Prevent intentional overwriting of duplicate files."""
+
     if not destination.exists():
         return destination
 
@@ -53,7 +60,7 @@ def get_unique_path(destination):
             f"{destination.suffix}"
         )
 
-        new_path = destination.with_name(new_name)
+        new_path = destination.parent / new_name
 
         if not new_path.exists():
             return new_path
@@ -61,32 +68,76 @@ def get_unique_path(destination):
         counter += 1
 
 
-def organize_files(folder, dry_run=False):
-    folder = Path(folder).expanduser().resolve()
+def setup_logging(log_path):
+    """Create a persistent execution log."""
+
+    logging.basicConfig(
+        filename=log_path,
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(message)s",
+        encoding="utf-8",
+        force=True
+    )
+
+
+def organize_files(folder_path, dry_run=False, log_path=None):
+    """Organize files inside the selected directory."""
+
+    folder = Path(folder_path).expanduser().resolve()
 
     if not folder.is_dir():
-        print("Error: Folder does not exist.")
+        print(f"Error: Directory not found: {folder}")
         return
 
-    moved = 0
-    errors = 0
+    script_path = Path(__file__).resolve()
 
-    print("\nDATHEON | SMART FILE ORGANIZER")
+    if log_path:
+        log_path = Path(log_path).resolve()
+
+    stats = {
+        "processed": 0,
+        "moved": 0,
+        "previewed": 0,
+        "skipped": 0,
+        "errors": 0
+    }
+
+    category_counts = {}
+
+    print("\nDATHEON Automated File Organizer")
     print("=" * 45)
-    print(f"Target folder: {folder}")
-
-    if dry_run:
-        print("Mode: Preview only")
-
+    print(f"Target: {folder}")
+    print(f"Mode: {'DRY RUN' if dry_run else 'ORGANIZE'}")
     print("=" * 45)
 
-    for file_path in folder.iterdir():
+    try:
+        with os.scandir(folder) as entries:
+            files = [
+                Path(entry.path)
+                for entry in entries
+                if entry.is_file(follow_symlinks=False)
+            ]
 
-        if not file_path.is_file():
+    except PermissionError as error:
+        print(f"Permission denied: {error}")
+        logging.error("Directory access denied: %s", error)
+        return
+
+    except OSError as error:
+        print(f"Scanning failed: {error}")
+        logging.error("Scanning failed: %s", error)
+        return
+
+    for file_path in files:
+
+        if (
+            file_path.resolve() == script_path
+            or file_path.resolve() == log_path
+        ):
+            stats["skipped"] += 1
             continue
 
-        if file_path.resolve() == Path(__file__).resolve():
-            continue
+        stats["processed"] += 1
 
         category = get_category(file_path)
         destination_folder = folder / category
@@ -97,55 +148,91 @@ def organize_files(folder, dry_run=False):
 
             if dry_run:
                 print(
-                    f"[PREVIEW] {file_path.name} -> {category}/"
-                )
-            else:
-                destination_folder.mkdir(
-                    parents=True,
-                    exist_ok=True
+                    f"[PREVIEW] {file_path.name} "
+                    f"-> {category}/{destination.name}"
                 )
 
-                shutil.move(
-                    str(file_path),
-                    str(destination)
+                stats["previewed"] += 1
+
+                category_counts[category] = (
+                    category_counts.get(category, 0) + 1
                 )
 
-                print(
-                    f"[MOVED] {file_path.name} -> {category}/"
-                )
+                continue
 
-            moved += 1
+            destination_folder.mkdir(exist_ok=True)
 
-        except PermissionError:
-            print(f"[DENIED] {file_path.name}")
-            errors += 1
+            shutil.move(
+                str(file_path),
+                str(destination)
+            )
 
-        except OSError as error:
+            print(
+                f"[MOVED] {file_path.name} "
+                f"-> {category}/{destination.name}"
+            )
+
+            logging.info(
+                "Moved %s to %s",
+                file_path,
+                destination
+            )
+
+            stats["moved"] += 1
+
+            category_counts[category] = (
+                category_counts.get(category, 0) + 1
+            )
+
+        except FileExistsError as error:
+            stats["errors"] += 1
+            print(f"[COLLISION] {file_path.name}: {error}")
+            logging.error("Filename collision: %s", error)
+
+        except PermissionError as error:
+            stats["errors"] += 1
+            print(f"[PERMISSION ERROR] {file_path.name}: {error}")
+            logging.error("Permission denied: %s", error)
+
+        except (OSError, shutil.Error) as error:
+            stats["errors"] += 1
             print(f"[ERROR] {file_path.name}: {error}")
-            errors += 1
+            logging.error("Failed to move %s: %s", file_path, error)
 
     print("\n" + "=" * 45)
-    print("ORGANIZATION SUMMARY")
+    print("EXECUTION SUMMARY")
     print("=" * 45)
 
-    if dry_run:
-        print(f"Files to organize: {moved}")
-    else:
-        print(f"Files organized: {moved}")
+    print(f"Files processed : {stats['processed']}")
+    print(f"Files moved     : {stats['moved']}")
+    print(f"Files previewed : {stats['previewed']}")
+    print(f"Files skipped   : {stats['skipped']}")
+    print(f"Errors          : {stats['errors']}")
 
-    print(f"Errors: {errors}")
+    if category_counts:
+        print("\nCategory breakdown:")
+
+        for category, count in sorted(category_counts.items()):
+            print(f"  {category:<15}: {count}")
+
+    if dry_run:
+        print("\nNo files were moved during dry run.")
+    else:
+        print("\nOrganization completed.")
+        logging.info("Execution summary: %s", stats)
 
 
 def main():
+
     parser = argparse.ArgumentParser(
-        description="Automatically organize files by extension."
+        description="DATHEON Automated File Organizer"
     )
 
     parser.add_argument(
         "folder",
         nargs="?",
         default=str(Path.home() / "Downloads"),
-        help="Folder to organize"
+        help="Directory to organize"
     )
 
     parser.add_argument(
@@ -154,9 +241,27 @@ def main():
         help="Preview changes without moving files"
     )
 
+    parser.add_argument(
+        "--log",
+        default=str(
+            Path(__file__).resolve().parent / "organizer.log"
+        ),
+        help="Path to activity log file"
+    )
+
     args = parser.parse_args()
 
-    organize_files(args.folder, args.dry_run)
+    try:
+        setup_logging(args.log)
+
+    except OSError as error:
+        print(f"Warning: Logging failed: {error}")
+
+    organize_files(
+        args.folder,
+        dry_run=args.dry_run,
+        log_path=args.log
+    )
 
 
 if __name__ == "__main__":
